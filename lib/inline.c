@@ -12,6 +12,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "layout.h"
+#include "font.h"
 
 enum { I_TEXT, I_OPEN, I_CLOSE, I_ATOMIC, I_BREAK, I_FLOAT, I_ABS,
 	I_MARKER };
@@ -312,7 +313,17 @@ static float va_shift(const struct box *b, const struct style *parent,
 	const struct style *st = b->style;
 	const struct cval *v = &st->v[P_VERTICAL_ALIGN];
 	float pem = parent->v[P_FONT_SIZE].u.len.px;
+	float sup, sub;
 
+	if ((kw(st, P_VERTICAL_ALIGN, "sub") ||
+	     kw(st, P_VERTICAL_ALIGN, "super")) &&
+	    b->node && b->parent && b->parent->node &&
+	    b->node->ns == SOIE_NS_MATHML && b->parent->node->ns ==
+	    SOIE_NS_MATHML && face_math_constants(parent, pem, &sup, &sub)) {
+		if (kw(st, P_VERTICAL_ALIGN, "sub"))
+			return sub;
+		return -sup;
+	}
 	if (!v->kw)
 		return -len_val(v, lh);
 	if (kw(st, P_VERTICAL_ALIGN, "sub"))

@@ -2,20 +2,34 @@
  * MathMLsub styles common MathML Core presentation elements with Soie's
  * CSS and inline layout. Unicode glyphs use the engine's usual font
  * fallback. STIX Two Math and other math fonts can be preferred when
- * installed, but their OpenType MATH tables are not used: this remains
- * a lightweight approximation, not a complete MathML typesetter.
+ * installed. Soie reads script-shift constants from OpenType MATH where
+ * available, but does not yet use its variants or assemblies for stretchy
+ * operators; this remains a lightweight MathML layout subset.
  * SOIE_MATH_FONT selects stix, dejavu, latin-modern, xits or cambria;
  * unset or auto uses the fallback list.
+
+ * unset or auto uses the fallback list. SOIE_MATHML_LEVEL enables stages
+ * through multiscripts (1), operator dictionary (2), labeled rows (3),
+ * and mfenced (4); SOIE_MATHML_FEATURES can selectively enable their
+ * names, e.g. "multiscripts,operator-dictionary".
+ *
+ * -------------------------------------------------------------------------------- 
+ *
+ * please try with the following references for MathML and math fonts:
+ *
+ * https://en.wikipedia.org/wiki/Glossary_of_mathematical_symbols
+ * https://en.wikipedia.org/wiki/Riemann_curvature_tensor
+ * https://en.wikipedia.org/wiki/Wigner%E2%80%93Eckart_theorem
+ * https://en.wikipedia.org/wiki/Clebsch%E2%80%93Gordan_coefficients
+ * https://en.wikipedia.org/wiki/Einstein_field_equations
+ * https://en.wikipedia.org/wiki/9-j_symbol
+ * https://en.wikipedia.org/wiki/Covariant_derivative
+ * https://en.wikipedia.org/wiki/3-j_symbol
  *
  * brew install --cask font-stix-two-math font-latin-modern-math font-libertinus
  * 
- * https://en.wikipedia.org/wiki/Glossary_of_mathematical_symbols
- * https://en.wikipedia.org/wiki/Riemann_curvature_tensor
- * https://en.wikipedia.org/wiki/Clebsch%E2%80%93Gordan_coefficients
- * https://en.wikipedia.org/wiki/Einstein_field_equations
- * https://en.wikipedia.org/wiki/3-j_symbol
- * https://en.wikipedia.org/wiki/9-j_symbol
- * 
+ * --------------------------------------------------------------------------------
+ *
  * Copyright (C) 2026 Ronan Cimadure <ronan.cimadure@gmail.com>
  * SPDX-License-Identifier: BSD-2-Clause
  */
@@ -107,11 +121,12 @@ static const char operator_css[] =
 	"math mo[data-soie-op-right=medium] { margin-right: 0.222em; }\n"
 	"math mo[data-soie-op-left=thick] { margin-left: 0.278em; }\n"
 	"math mo[data-soie-op-right=thick] { margin-right: 0.278em; }\n"
-	"math mo[data-soie-op-left=0], math mo[data-soie-op-right=0] { "
-	"margin-left: 0; margin-right: 0; }\n"
+	"math mo[data-soie-op-left=0] { margin-left: 0; }\n"
+	"math mo[data-soie-op-right=0] { margin-right: 0; }\n"
 	"math mo[data-soie-op-large=true] { font-size: 1.2em; }\n"
-	"math mo[data-soie-op-fence=open], math "
-	"mo[data-soie-op-fence=close] { margin: 0; }\n";
+	"math mo[data-soie-op-fence=true] { margin: 0; }\n"
+	"math mo[data-soie-op-form=prefix] { margin-right: 0.167em; }\n"
+	"math mo[data-soie-op-form=postfix] { margin-left: 0.167em; }\n";
 
 static const char mfenced_css[] =
 	"math mfenced { display: inline; }\n"
@@ -150,14 +165,41 @@ static int mathml_level(void)
 	return !*end && parsed >= 0 && parsed <= 4 ? (int)parsed : 4;
 }
 
+static int level_enabled(int feature)
+{
+	const char *features[] = { "multiscripts", "operator-dictionary",
+		"mlabeledtr", "mfenced" };
+	const char *enabled = getenv("SOIE_MATHML_FEATURES");
+	const char *p;
+
+	if (!enabled || !*enabled || !strcmp(enabled, "all"))
+		return 1;
+	if (!strcmp(enabled, "none"))
+		return 0;
+	p = enabled;
+	while (*p) {
+		const char *end = strchr(p, ',');
+		size_t len = end ? (size_t)(end - p) : strlen(p);
+
+		if (strlen(features[feature]) == len &&
+		    !strncmp(p, features[feature], len))
+			return 1;
+		if (!end)
+			break;
+		p = end + 1;
+	}
+	return 0;
+}
+
 static char *user_css(void *data, const char *url)
 {
 	const char *fonts = math_font_stack();
 	const char *features[] = { multiscripts_css, operator_css,
 		mlabeledtr_css, mfenced_css };
+	int enabled[4], i;
 	size_t len = 0, off = 0;
 	char *sheet;
-	int n, level = mathml_level(), i;
+	int n, level = mathml_level();
 
 	(void)data;
 	(void)url;
@@ -165,19 +207,23 @@ static char *user_css(void *data, const char *url)
 	if (n < 0)
 		return NULL;
 	len = (size_t)n;
-	for (i = 0; i < level; i++)
-		len += strlen(features[i]);
+	for (i = 0; i < 4; i++) {
+		enabled[i] = i < level && level_enabled(i);
+		if (enabled[i])
+			len += strlen(features[i]);
+	}
 	sheet = malloc(len + 1);
 	if (!sheet)
 		return NULL;
 	off += (size_t)snprintf(sheet + off, len + 1 - off, base_css,
 		fonts, fonts);
-	for (i = 0; i < level; i++) {
-		size_t part = strlen(features[i]);
+	for (i = 0; i < 4; i++)
+		if (enabled[i]) {
+			size_t part = strlen(features[i]);
 
-		memcpy(sheet + off, features[i], part);
-		off += part;
-	}
+			memcpy(sheet + off, features[i], part);
+			off += part;
+		}
 	sheet[off] = 0;
 	return sheet;
 }
@@ -249,7 +295,8 @@ static void normalize_multiscripts(soie_node *node)
 	soie_node *base = soie_node_first_child(node), *child, *next;
 	soie_node *pre, *post, *group;
 
-	if (!base)
+	if (!base || soie_element_get_attr(node,
+		"data-soie-multiscripts-normalized"))
 		return;
 	child = soie_node_next_sibling(base);
 	soie_node_remove(base);
@@ -277,6 +324,8 @@ static void normalize_multiscripts(soie_node *node)
 			sup = NULL;
 		}
 		append_script_pair(group, sub, sup);
+		if (next && is_math(next, "mprescripts"))
+			group = pre;
 		child = next;
 	}
 	soie_node_append(node, pre);
@@ -308,27 +357,35 @@ static const char *utf8_next(const char *p)
 	return p;
 }
 
+static int is_separator_space(char c)
+{
+	return c == ' ' || c == '\t' || c == '\n' || c == '\r';
+}
+
+static size_t separator_count(const char *s)
+{
+	const char *p;
+	size_t count = 0;
+
+	for (p = s; *p; p = utf8_next(p))
+		if (!is_separator_space(*p))
+			count++;
+	return count;
+}
+
 static const char *separator_at(const char *s, size_t index, size_t *len)
 {
-	const char *p = s, *last = NULL;
-	size_t last_len = 0;
+	const char *p;
 
-	while (*p) {
-		size_t n = utf8_char_len((unsigned char)*p);
-
-		if (!(*p == ' ' || *p == '\t' || *p == '\n' || *p == '\r')) {
-			last = p;
-			last_len = n;
-			if (!index) {
-				*len = n;
+	for (p = s; *p; p = utf8_next(p))
+		if (!is_separator_space(*p)) {
+			if (!index--) {
+				*len = utf8_char_len((unsigned char)*p);
 				return p;
 			}
-			index--;
 		}
-		p = utf8_next(p);
-	}
-	*len = last_len;
-	return last ? last : p;
+	*len = 0;
+	return p;
 }
 
 static void append_delimiter(soie_node *node, const char *value,
@@ -353,23 +410,30 @@ static void normalize_fenced(soie_node *node)
 	const char *separators = soie_element_get_attr(node, "separators");
 	soie_node *child, *next, *first_element = NULL;
 	soie_node *prev_element = NULL;
-	size_t sep_index = 0, sep_chars = 0;
+	size_t sep_index = 0, sep_count;
 	int seen = 0;
 
+	if (soie_element_get_attr(node, "data-soie-mfenced-normalized"))
+		return;
+	mark(node, "data-soie-mfenced-normalized", "1");
 	if (!open)
 		open = "(";
 	if (!close)
 		close = ")";
 	if (!separators)
 		separators = ",";
+	if (soie_element_get_attr(node, "open") && !*open)
+		open = NULL;
+	if (soie_element_get_attr(node, "close") && !*close)
+		close = NULL;
+	sep_count = separator_count(separators);
 	for (child = soie_node_first_child(node); child;
 	     child = soie_node_next_sibling(child))
-		if (soie_node_get_type(child) == SOIE_ELEMENT &&
-		    !is_math(child, "mo")) {
+		if (soie_node_get_type(child) == SOIE_ELEMENT) {
 			first_element = child;
 			break;
 		}
-	if (first_element) {
+	if (first_element && open) {
 		soie_node *op = new_marked(soie_node_document(node), "mo",
 			"data-soie-mfenced-delimiter", "1");
 
@@ -384,16 +448,12 @@ static void normalize_fenced(soie_node *node)
 		const char *sep;
 
 		next = soie_node_next_sibling(child);
-		if (soie_node_get_type(child) != SOIE_ELEMENT ||
-		    is_math(child, "mo"))
+		if (soie_node_get_type(child) != SOIE_ELEMENT)
 			continue;
-		if (seen && *separators) {
-			sep = separator_at(separators, sep_index, &n);
-			if (!n) {
-				sep = separator_at(separators, sep_chars - 1, &n);
-			} else {
-				sep_chars++;
-			}
+		if (seen && sep_count) {
+			sep = separator_at(separators,
+				sep_index < sep_count ? sep_index : sep_count - 1,
+				&n);
 			sep_index++;
 			if (n) {
 				soie_node *op = new_marked(soie_node_document(node),
@@ -409,7 +469,7 @@ static void normalize_fenced(soie_node *node)
 		prev_element = child;
 		seen++;
 	}
-	if (prev_element && *close)
+	if (prev_element && close && *close)
 		append_delimiter(node, close, strlen(close), "postfix");
 }
 
@@ -423,11 +483,11 @@ static int one_of(const char *value, const char *const values[])
 	return 0;
 }
 
-static int operator_form(soie_node *node, const char *text)
+static int operator_form(soie_node *node, const char *text, int position,
+	int last)
 {
 	static const char *const prefix[] = {
-		"+", "−", "-", "±", "∓", "¬", "√", "∑", "∏", "∫",
-		"⋃", "⋂", NULL
+		"¬", "√", "∑", "∏", "∫", "⋃", "⋂", NULL
 	};
 	static const char *const postfix[] = {
 		"!", "‼", "°", "′", "″", "‴", NULL
@@ -445,11 +505,14 @@ static int operator_form(soie_node *node, const char *text)
 		return 1;
 	if (one_of(text, postfix))
 		return 2;
+	if (!position)
+		return 1;
+	if (last)
+		return 2;
 	return 0;
 }
 
-static void normalize_operator(soie_node *node, soie_node *parent,
-	int position)
+static void normalize_operator(soie_node *node, int position)
 {
 	static const char *const relation[] = {
 		"=", "<", ">", "≤", "≥", "≠", "≈", "∼", "≃", "≅",
@@ -486,7 +549,10 @@ static void normalize_operator(soie_node *node, soie_node *parent,
 		return;
 	}
 	text = symbol;
-	form_kind = operator_form(node, text);
+	if (soie_element_get_attr(node, "data-soie-mfenced-delimiter"))
+		return;
+	form_kind = operator_form(node, text, position,
+		next_element(node) == NULL);
 	if (form_kind == 1 || form_kind == 2)
 		left = right = 1;
 	else if (one_of(text, relation))
@@ -495,27 +561,17 @@ static void normalize_operator(soie_node *node, soie_node *parent,
 		left = right = 2;
 	else if (one_of(text, punctuation))
 		right = 1;
-	else if (one_of(text, opening))
-		right = 0;
-	else if (one_of(text, closing))
+	else if (one_of(text, opening) || one_of(text, closing))
+		left = right = 0;
+	if (form_kind == 1)
 		left = 0;
-	if (!soie_element_get_attr(node, "form")) {
-		soie_node *sibling;
-		int last = 1;
-
-		last = next_element(node) == NULL;
-		if (position == 0) {
-			if (form_kind != 2)
-				left = 0;
-			if (form_kind != 1)
-				right = 0;
-		}
-		if (last) {
-			if (form_kind != 1)
-				left = 0;
-			if (form_kind != 2)
-				right = 0;
-		}
+	else if (form_kind == 2)
+		right = 0;
+	else {
+		if (position == 0)
+			left = 0;
+		if (next_element(node) == NULL)
+			right = 0;
 	}
 	if (left == 1)
 		mark(node, "data-soie-op-left", "thin");
@@ -523,21 +579,32 @@ static void normalize_operator(soie_node *node, soie_node *parent,
 		mark(node, "data-soie-op-left", "medium");
 	else if (left == 3)
 		mark(node, "data-soie-op-left", "thick");
+	else
+		mark(node, "data-soie-op-left", "0");
 	if (right == 1)
 		mark(node, "data-soie-op-right", "thin");
 	else if (right == 2)
 		mark(node, "data-soie-op-right", "medium");
 	else if (right == 3)
 		mark(node, "data-soie-op-right", "thick");
+	else
+		mark(node, "data-soie-op-right", "0");
 	if (one_of(text, large))
 		mark(node, "data-soie-op-large", "true");
-	if (one_of(text, opening))
-		mark(node, "data-soie-op-fence", "open");
-	else if (one_of(text, closing))
-		mark(node, "data-soie-op-fence", "close");
+	if (one_of(text, opening) || one_of(text, closing))
+		mark(node, "data-soie-op-fence", "true");
 	form = soie_element_get_attr(node, "fence");
 	if (form && !strcmp(form, "true"))
-		mark(node, "data-soie-op-fence", position ? "close" : "open");
+		mark(node, "data-soie-op-fence", "true");
+	form = soie_element_get_attr(node, "form");
+	if (form)
+		mark(node, "data-soie-op-form", form);
+	else if (form_kind == 1)
+		mark(node, "data-soie-op-form", "prefix");
+	else if (form_kind == 2)
+		mark(node, "data-soie-op-form", "postfix");
+	else
+		mark(node, "data-soie-op-form", "infix");
 }
 
 static void normalize_operators(soie_node *root)
@@ -554,7 +621,7 @@ static void normalize_operators(soie_node *root)
 				     child != node; child = soie_node_next_sibling(child))
 					if (soie_node_get_type(child) == SOIE_ELEMENT)
 						position++;
-			normalize_operator(node, parent, position);
+			normalize_operator(node, position);
 		}
 		child = soie_node_first_child(node);
 		if (child) {
@@ -571,6 +638,9 @@ static void normalize_labeled_row(soie_node *node)
 {
 	soie_node *label = soie_node_first_child(node), *next;
 
+	if (soie_element_get_attr(node, "data-soie-mlabeledtr-normalized"))
+		return;
+	mark(node, "data-soie-mlabeledtr-normalized", "1");
 	for (; label; label = next) {
 		next = soie_node_next_sibling(label);
 		if (soie_node_get_type(label) != SOIE_ELEMENT)
@@ -590,11 +660,14 @@ static void document(void *data, soie_node *doc, const char *url)
 	(void)data;
 	(void)url;
 	for (node = doc; node; ) {
-		if (level >= 1 && is_math(node, "mmultiscripts"))
+		if (level >= 1 && level_enabled(0) &&
+		    is_math(node, "mmultiscripts"))
 			normalize_multiscripts(node);
-		else if (level >= 4 && is_math(node, "mfenced"))
+		else if (level >= 4 && level_enabled(3) &&
+			 is_math(node, "mfenced"))
 			normalize_fenced(node);
-		else if (level >= 3 && is_math(node, "mlabeledtr"))
+		else if (level >= 3 && level_enabled(2) &&
+			 is_math(node, "mlabeledtr"))
 			normalize_labeled_row(node);
 		child = soie_node_first_child(node);
 		if (child) {
@@ -605,7 +678,7 @@ static void document(void *data, soie_node *doc, const char *url)
 			node = soie_node_parent(node);
 		node = node == doc ? NULL : soie_node_next_sibling(node);
 	}
-	if (level >= 2)
+	if (level >= 2 && level_enabled(1))
 		normalize_operators(doc);
 }
 

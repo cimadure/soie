@@ -175,6 +175,63 @@ int soie_fonts_add_dir(const char *dir)
 	return nfaces - before;
 }
 
+static unsigned be16(const unsigned char *p)
+{
+	return (unsigned)p[0] << 8 | p[1];
+}
+
+int face_math_constants(const struct style *st, float size,
+	float *sup_shift, float *sub_shift)
+{
+	int fi = font_primary(st);
+	struct face *x;
+	FT_ULong len = 0;
+	unsigned char *table;
+	unsigned constants, sup_pos, sub_pos;
+
+	if (fi < 0 || fi >= nfaces)
+		return 0;
+	x = &faces[fi];
+	if (x->math_checked) {
+		if (!x->math_available)
+			return 0;
+		*sup_shift = x->math_sup * size;
+		*sub_shift = x->math_sub * size;
+		return 1;
+	}
+	x->math_checked = 1;
+	if (!face_open(x) || !FT_IS_SFNT(x->ft) ||
+	    FT_Load_Sfnt_Table(x->ft, FT_MAKE_TAG('M', 'A', 'T', 'H'), 0,
+		NULL, &len) || len < 10 || len > 65536)
+		return 0;
+	table = malloc(len);
+	if (!table)
+		return 0;
+	if (FT_Load_Sfnt_Table(x->ft, FT_MAKE_TAG('M', 'A', 'T', 'H'), 0,
+		table, &len)) {
+		free(table);
+		return 0;
+	}
+	constants = be16(table + 4);
+	if (constants < 10 || constants + 8 > len) {
+		free(table);
+		return 0;
+	}
+	sub_pos = constants + 8 + 8 * 4;
+	sup_pos = constants + 8 + 11 * 4;
+	if (sup_pos + 4 > len || sub_pos + 4 > len) {
+		free(table);
+		return 0;
+	}
+	x->math_sub = (float)(int16_t)be16(table + sub_pos) / x->upem;
+	x->math_sup = (float)(int16_t)be16(table + sup_pos) / x->upem;
+	free(table);
+	x->math_available = 1;
+	*sup_shift = x->math_sup * size;
+	*sub_shift = x->math_sub * size;
+	return 1;
+}
+
 /* Web fonts: bytes kept with the face, which is per document. */
 struct face *font_add_memory(const void *doc, const char *family,
 	unsigned char *data, size_t len, int weight, int italic)

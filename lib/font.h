@@ -34,6 +34,8 @@ struct face {
 	/* face_metrics() of ft, in font units: read once */
 	FT_Face mft;
 	float masc, mdesc, mgap;
+	unsigned char math_checked, math_available;
+	float math_sup, math_sub; /* MATH table metrics, per em */
 #ifdef SOIE_HARFBUZZ
 	hb_font_t *hb;
 #endif
@@ -55,6 +57,8 @@ void width_cache_clear(void);
 int font_pick(const struct style *st, unsigned long cp);
 int font_primary(const struct style *st);
 void face_metrics(int fi, float size, struct fontm *m);
+int face_math_constants(const struct style *st, float size,
+	float *sup_shift, float *sub_shift);
 
 /* A shaped glyph, positions in px from the start of the text. */
 struct glyph {

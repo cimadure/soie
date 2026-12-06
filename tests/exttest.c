@@ -188,6 +188,9 @@ static void test_mathml(void)
 		"<mi>j</mi><none/></mmultiscripts>"
 		"<mfenced open='[' close=']' separators='; '><mi>a</mi>"
 		"<mi>b</mi><mi>c</mi></mfenced>"
+		"<mfenced open='' close='' separators=''><mi>empty</mi></mfenced>"
+		"<mtable><mlabeledtr><mtd><mn>(1)</mn></mtd>"
+		"<mtd><mi>a</mi></mtd></mlabeledtr></mtable>"
 		"<mspace/><mtext>text</mtext><ms>string</ms>"
 		"<mstyle><mi>b</mi></mstyle><mphantom><mi>c</mi></mphantom>"
 		"<mtable><mtr><mtd><mi>f</mi></mtd></mtr></mtable>"
@@ -203,6 +206,7 @@ static void test_mathml(void)
 	memset(&so, 0, sizeof(so));
 	css = soie_ext_user_css(NULL, NULL);
 	so.user_css = css;
+	soie_ext_document(doc, NULL);
 	CHECK(soie_style_document(doc, &so) == 0);
 	check_math_style(doc, "math mi", "font-style", "italic");
 	check_math_style(doc, "math mn", "font-style", "normal");
@@ -230,6 +234,37 @@ static void test_mathml(void)
 	check_math_style(doc, "math mphantom", "visibility", "hidden");
 	check_math_style(doc, "math menclose", "display", "inline-block");
 	check_math_style(doc, "math annotation", "display", "none");
+	{
+		soie_node **found;
+		char *tier_css;
+		size_t count;
+
+		found = soie_query(doc, "math mmultiscripts", 1, &count);
+		CHECK(found && count == 1 && soie_element_get_attr(found[0],
+			"data-soie-multiscripts-normalized") != NULL);
+		free(found);
+		found = soie_query(doc,
+			"math mfenced > mo[data-soie-mfenced-delimiter]", 0,
+			&count);
+		CHECK(found && count >= 4);
+		free(found);
+		setenv("SOIE_MATHML_LEVEL", "1", 1);
+		tier_css = soie_ext_user_css(NULL, NULL);
+		CHECK(tier_css && strstr(tier_css,
+			"data-soie-multiscript-prescripts") != NULL);
+		CHECK(tier_css && !strstr(tier_css, "data-soie-op-left"));
+		free(tier_css);
+		setenv("SOIE_MATHML_LEVEL", "4", 1);
+		found = soie_query(doc,
+			"math mlabeledtr > mtd[data-soie-row-label]", 1,
+			&count);
+		CHECK(found && count == 1);
+		free(found);
+		found = soie_query(doc, "math mo[data-soie-op-left=medium]", 1,
+			&count);
+		CHECK(found && count == 1);
+		free(found);
+	}
 	free(css);
 	setenv("SOIE_MATH_FONT", "dejavu", 1);
 	css = soie_ext_user_css(NULL, NULL);

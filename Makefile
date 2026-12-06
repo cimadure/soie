@@ -402,12 +402,13 @@ tests/csstest.o tests/cssvalue.o: CPPFLAGS += -Ilib
 PERTURB = MALLOC_PERTURB_=165
 
 # Our own corpus, no network needed.
-check: tests/unit tests/html5lib tests/painttest tests/exttest $(EXTS)
+check: tests/unit tests/html5lib tests/painttest tests/exttest $(EXTS) \
+	ext/mathmlsub.so
 	@v=$$(awk '/define SOIE_VERSION_/ { printf "%s%s", s, $$3; s = "." }' \
 		lib/soie/soie.h); [ "$$v" = "$(VERSION)" ] || \
 		{ echo "lib/soie/soie.h says $$v, the Makefile $(VERSION)"; exit 1; }
 	$(PERTURB) ./tests/unit
-	$(PERTURB) ./tests/exttest
+	$(PERTURB) SOIE_MATHML_LEVEL=4 SOIE_MATHML_FEATURES=all ./tests/exttest
 	$(PERTURB) ./tests/painttest tests/paint/*.html
 	$(PERTURB) ./tests/html5lib tests/tree/*.dat tests/style/*.dat \
 		tests/layout/*.dat
