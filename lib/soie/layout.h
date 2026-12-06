@@ -180,7 +180,8 @@ enum { SOIE_FIELD_UP, SOIE_FIELD_DOWN, SOIE_FIELD_HOME, SOIE_FIELD_END };
 int soie_field_move(soie_node *doc, soie_node *el, int off, int how);
 
 /*
- * Fonts: system fonts are found under /usr/share/fonts and ~/.fonts;
+ * Fonts: system fonts are found under /usr/share/fonts and ~/.fonts
+ * (and under the system and user Library/Fonts directories on macOS);
  * add_dir() adds a directory (returns the number of faces found).
  * stub(1) replaces every font by a fixed-advance stub (0.5em per
  * character), for layout tests that must not depend on the fonts.

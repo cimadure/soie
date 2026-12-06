@@ -148,11 +148,19 @@ void fonts_scan(const char *extra)
 		scan_dir(extra, 0);
 	scan_dir("/usr/share/fonts", 0);
 	scan_dir("/usr/local/share/fonts", 0);
+#ifdef __APPLE__
+	scan_dir("/System/Library/Fonts", 0);
+	scan_dir("/Library/Fonts", 0);
+#endif
 	if (home) {
 		snprintf(path, sizeof(path), "%s/.fonts", home);
 		scan_dir(path, 0);
 		snprintf(path, sizeof(path), "%s/.local/share/fonts", home);
 		scan_dir(path, 0);
+#ifdef __APPLE__
+		snprintf(path, sizeof(path), "%s/Library/Fonts", home);
+		scan_dir(path, 0);
+#endif
 	}
 }
 
