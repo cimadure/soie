@@ -103,9 +103,16 @@ endif
 # Extensions: those without dependencies always, the others when
 # their libraries are there (or list them: make EXTS="ext/cookies.so").
 EXTS = ext/cookies.so ext/block.so
+
 ifeq ($(shell pkg-config --exists libwebp && echo y),y)
 EXTS += ext/webp.so
 endif
+
+MATHMLSUB ?= 0
+ifeq ($(MATHMLSUB),1)
+EXTS += ext/mathmlsub.so
+endif
+
 # Audio and video: FFmpeg and ALSA.
 MEDIA_PKGS = libavformat libavcodec libswscale libswresample libavutil alsa
 ifeq ($(shell pkg-config --exists $(MEDIA_PKGS) && echo y),y)

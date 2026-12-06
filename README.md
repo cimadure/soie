@@ -47,6 +47,8 @@ otherwise set `QUICKJS` to its installation prefix.
 `make EXTS="ext/cookies.so"` picks them. `make check-js` tests the
 script extension.
 
+Third-Party extensions are describe in [THIRD-PARTY.md](THIRD-PARTY.md). The optional `MathML` tiers extension allows to render equations like on Wikipedia.
+
 ## Try it
 
     tools/soie-render page.html          # dump the DOM tree

@@ -158,6 +158,84 @@ static void test_registry(void)
 	soie_node_free(doc);
 }
 
+static void check_math_style(soie_node *doc, const char *selector,
+	const char *property, const char *want)
+{
+	soie_node **nodes;
+	size_t count;
+
+	nodes = soie_query(doc, selector, 1, &count);
+	CHECK(nodes && count == 1);
+	if (nodes && count)
+		STR(soie_computed_value(nodes[0], NULL, property), want);
+	free(nodes);
+}
+
+static void test_mathml(void)
+{
+	static const char html[] =
+		"<math><mi>x</mi><mn>2</mn><mo>+</mo><mrow><mi>y</mi></mrow>"
+		"<msup><mi>x</mi><mn>2</mn></msup>"
+		"<msub><mi>x</mi><mn>i</mn></msub>"
+		"<msubsup><mi>x</mi><mn>i</mn><mn>2</mn></msubsup>"
+		"<munder><mi>x</mi><mn>i</mn></munder>"
+		"<mover><mi>x</mi><mo>^</mo></mover>"
+		"<munderover><mi>x</mi><mn>i</mn><mn>2</mn></munderover>"
+		"<mfrac><mi>a</mi><mn>2</mn></mfrac>"
+		"<msqrt><mi>a</mi></msqrt>"
+		"<mroot><mi>a</mi><mn>3</mn></mroot>"
+		"<mspace/><mtext>text</mtext><ms>string</ms>"
+		"<mstyle><mi>b</mi></mstyle><mphantom><mi>c</mi></mphantom>"
+		"<mtable><mtr><mtd><mi>f</mi></mtd></mtr></mtable>"
+		"<menclose><mi>d</mi></menclose>"
+		"<semantics><mi>e</mi><annotation>alt</annotation></semantics>"
+		"</math>";
+	soie_style_options so;
+	soie_node *doc;
+	char *css;
+
+	CHECK(soie_ext_load("ext/mathmlsub.so") == 0);
+	doc = soie_html_parse(html, sizeof(html) - 1, NULL);
+	memset(&so, 0, sizeof(so));
+	css = soie_ext_user_css(NULL, NULL);
+	so.user_css = css;
+	CHECK(soie_style_document(doc, &so) == 0);
+	check_math_style(doc, "math mi", "font-style", "italic");
+	check_math_style(doc, "math mn", "font-style", "normal");
+	check_math_style(doc, "math mo", "font-style", "normal");
+	check_math_style(doc, "math mrow", "font-style", "normal");
+	check_math_style(doc, "math msup", "display", "inline");
+	check_math_style(doc, "math msub", "display", "inline");
+	check_math_style(doc, "math msubsup", "display", "inline");
+	check_math_style(doc, "math msup > mn", "font-size", "11.52px");
+	check_math_style(doc, "math msub > mn", "vertical-align", "sub");
+	check_math_style(doc, "math msubsup > mn", "vertical-align", "sub");
+	check_math_style(doc, "math munder", "display", "inline");
+	check_math_style(doc, "math mover > mo", "font-size", "11.52px");
+	check_math_style(doc, "math munderover > mn", "vertical-align", "sub");
+	check_math_style(doc, "math mfrac", "display", "inline-block");
+	check_math_style(doc, "math mfrac > mi", "display", "block");
+	check_math_style(doc, "math msqrt", "display", "inline-block");
+	check_math_style(doc, "math mroot", "display", "inline-block");
+	check_math_style(doc, "math mroot > mn", "position", "absolute");
+	check_math_style(doc, "math mspace", "display", "inline-block");
+	check_math_style(doc, "math mtable", "display", "table");
+	check_math_style(doc, "math mtr", "display", "table-row");
+	check_math_style(doc, "math mtd", "display", "table-cell");
+	check_math_style(doc, "math mstyle", "display", "contents");
+	check_math_style(doc, "math mphantom", "visibility", "hidden");
+	check_math_style(doc, "math menclose", "display", "inline-block");
+	check_math_style(doc, "math annotation", "display", "none");
+	free(css);
+	setenv("SOIE_MATH_FONT", "dejavu", 1);
+	css = soie_ext_user_css(NULL, NULL);
+	CHECK(css && strstr(css,
+		"font-family: \"DejaVu Math TeX Gyre\", "));
+	free(css);
+	setenv("SOIE_MATH_FONT", "auto", 1);
+	soie_node_free(doc);
+}
+
 static void test_response(void)
 {
 	soie_response r;
@@ -524,6 +602,7 @@ int main(void)
 	setenv("SOIE_COOKIES", "", 1);	/* memory only */
 	soie_fonts_stub(1);
 	test_registry();
+	test_mathml();
 	test_response();
 	test_cookies();
 	test_block();
