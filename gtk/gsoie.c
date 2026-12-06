@@ -342,11 +342,11 @@ int main(int argc, char **argv)
 	gtk_box_pack_start(GTK_BOX(box), tabs, TRUE, TRUE, 0);
 	gtk_box_pack_start(GTK_BOX(box), status, FALSE, FALSE, 0);
 	gtk_container_add(GTK_CONTAINER(win), box);
-	gtk_widget_show_all(win);
 	if (argc < 2)
 		new_tab(HOME);
 	for (i = 1; i < argc; i++)
 		new_tab(argv[i]);
+	gtk_widget_show_all(win);
 	gtk_main();
 	return 0;
 }

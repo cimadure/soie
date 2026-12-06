@@ -45,6 +45,7 @@ SOIE_SHARED = -shared -Wl,-soname,libsoie.so.$(SOVERSION)
 GTK_SHARED = -shared -Wl,-soname,libsoie-gtk.so.$(SOVERSION)
 RPATH = -Wl,-rpath,'$$ORIGIN/../lib'
 GTK_RPATH = -Wl,-rpath,'$$ORIGIN:$$ORIGIN/../lib'
+GTK_PC_RPATH = -Wl,-rpath,$(CURDIR)/gtk:$(CURDIR)/lib
 EXT_RPATH =
 GTK_LIB_RPATH =
 # gettext is supplied by libc outside Darwin; Darwin needs libintl.
@@ -57,7 +58,9 @@ CPPFLAGS += $(shell pkg-config --cflags libjpeg)
 SOIE_SHARED = -dynamiclib -Wl,-install_name,@rpath/libsoie.so.$(SOVERSION)
 GTK_SHARED = -dynamiclib -Wl,-install_name,@rpath/libsoie-gtk.so.$(SOVERSION)
 RPATH = -Wl,-rpath,'@loader_path/../lib'
-GTK_RPATH = -Wl,-rpath,'@loader_path:@loader_path/../lib'
+# Darwin records each -rpath separately; it does not split colon-separated paths.
+GTK_RPATH = -Wl,-rpath,'@loader_path' -Wl,-rpath,'@loader_path/../lib'
+GTK_PC_RPATH = -Wl,-rpath,$(CURDIR)/gtk -Wl,-rpath,$(CURDIR)/lib
 EXT_RPATH = $(RPATH)
 GTK_LIB_RPATH = $(RPATH)
 ifeq ($(shell pkg-config --exists libintl && echo y),y)
@@ -334,7 +337,7 @@ soie-gtk-uninstalled.pc: Makefile
 	printf '%s\n' 'Name: soie-gtk' \
 		'Description: SoieView, a GTK 3 widget showing web pages' \
 		'Version: $(VERSION)' 'Requires: gtk+-3.0' \
-		'Libs: $(CURDIR)/gtk/libsoie-gtk.so.$(SOVERSION) $(CURDIR)/lib/libsoie.so.$(SOVERSION) -Wl,-rpath,$(CURDIR)/gtk:$(CURDIR)/lib' \
+		'Libs: $(CURDIR)/gtk/libsoie-gtk.so.$(SOVERSION) $(CURDIR)/lib/libsoie.so.$(SOVERSION) $(GTK_PC_RPATH)' \
 		'Cflags: -I$(CURDIR)/lib -I$(CURDIR)/gtk' > $@
 
 # SoieView, the GTK 3 widget: the shell in a library of its own for
@@ -355,7 +358,7 @@ gtk/libsoie-gtk.so.$(SOVERSION): gtk/soie-view.o $(SHELL_OBJS) \
 		lib/libsoie.so.$(SOVERSION) $(LIBS) \
 		$(shell pkg-config --libs $(SHELL_PKGS)) $(BROTLI_LIBS) \
 		$(GTK_LIBS) -lpthread
-gtk/gsoie: gtk/gsoie.o gtk/libsoie-gtk.so.$(SOVERSION)
+gtk/gsoie: gtk/gsoie.o gtk/libsoie-gtk.so.$(SOVERSION) Makefile
 	$(CC) $(LDFLAGS) $(GTK_RPATH) -o $@ \
 		gtk/gsoie.o gtk/libsoie-gtk.so.$(SOVERSION) \
 		lib/libsoie.so.$(SOVERSION) $(GTK_LIBS)
