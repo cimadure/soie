@@ -41,8 +41,40 @@ EXTDIR = $(PREFIX)/lib/soie/ext
 INTERNAL = lib/internal.h lib/parser.h lib/tags.h lib/css.h lib/props.h \
 	lib/layout.h lib/font.h lib/paint.h lib/image.h
 
+SOIE_SHARED = -shared -Wl,-soname,libsoie.so.$(SOVERSION)
+GTK_SHARED = -shared -Wl,-soname,libsoie-gtk.so.$(SOVERSION)
+RPATH = -Wl,-rpath,'$$ORIGIN/../lib'
+GTK_RPATH = -Wl,-rpath,'$$ORIGIN:$$ORIGIN/../lib'
+EXT_RPATH =
+GTK_LIB_RPATH =
+# gettext is supplied by libc outside Darwin; Darwin needs libintl.
+GETTEXT_LIBS =
+QJS_PKG =
+
+ifeq ($(shell uname -s),Darwin)
+LIBS = $(shell pkg-config --libs $(FONT_PKGS) libpng libjpeg) -lm -ldl
+CPPFLAGS += $(shell pkg-config --cflags libjpeg)
+SOIE_SHARED = -dynamiclib -Wl,-install_name,@rpath/libsoie.so.$(SOVERSION)
+GTK_SHARED = -dynamiclib -Wl,-install_name,@rpath/libsoie-gtk.so.$(SOVERSION)
+RPATH = -Wl,-rpath,'@loader_path/../lib'
+GTK_RPATH = -Wl,-rpath,'@loader_path:@loader_path/../lib'
+EXT_RPATH = $(RPATH)
+GTK_LIB_RPATH = $(RPATH)
+ifeq ($(shell pkg-config --exists libintl && echo y),y)
+GETTEXT_LIBS = $(shell pkg-config --libs libintl)
+else ifeq ($(shell pkg-config --exists glib-2.0 && echo y),y)
+GETTEXT_LIBS = $(shell pkg-config --libs-only-L glib-2.0) -lintl
+else
+GETTEXT_LIBS = -lintl
+endif
+QJS_PKG = $(shell pkg-config --exists quickjs && echo y)
+endif
+
 # The X11 browser when its toolkit and shell libraries are there
 SHELL_PKGS = gnutls zlib libpng
+ifeq ($(shell uname -s),Darwin)
+SHELL_PKGS = gnutls zlib
+endif
 X_PKGS = x11 xext
 ifeq ($(shell pkg-config --exists $(SHELL_PKGS) $(X_PKGS) && echo y),y)
 XSOIE = browser/xsoie
@@ -81,15 +113,29 @@ endif
 # with -fPIC).
 QUICKJS_SRC ?=
 QUICKJS ?= /usr
+QJS_AVAILABLE =
 ifneq ($(QUICKJS_SRC),)
 EXTS += ext/script.so
+QJS_AVAILABLE = y
 QJS_INC = $(QUICKJS_SRC)
+QJS_CFLAGS = -isystem $(QJS_INC)
+QJS_HEADERS = $(wildcard $(QJS_INC)/quickjs.h)
 QJS_OBJS = ext/script/qjs-quickjs.o ext/script/qjs-libregexp.o \
 	ext/script/qjs-libunicode.o ext/script/qjs-cutils.o ext/script/qjs-dtoa.o
 else ifneq ($(wildcard $(QUICKJS)/lib/quickjs/libquickjs.a),)
 EXTS += ext/script.so
+QJS_AVAILABLE = y
 QJS_INC = $(QUICKJS)/include/quickjs
+QJS_CFLAGS = -isystem $(QJS_INC)
+QJS_HEADERS = $(wildcard $(QJS_INC)/quickjs.h)
 QJS_OBJS = $(QUICKJS)/lib/quickjs/libquickjs.a
+else ifeq ($(QJS_PKG),y)
+EXTS += ext/script.so
+QJS_AVAILABLE = y
+QJS_INC = $(shell pkg-config --variable=includedir quickjs)
+QJS_CFLAGS = $(shell pkg-config --cflags quickjs)
+QJS_HEADERS = $(wildcard $(QJS_INC)/quickjs.h)
+QJS_LIBS = $(filter-out -lm -lpthread,$(shell pkg-config --static --libs quickjs))
 endif
 
 all: lib/libsoie.a lib/libsoie.so.$(SOVERSION) tools/soie-render $(XSOIE) \
@@ -100,7 +146,7 @@ lib/libsoie.a: $(LIB_OBJS)
 	ar rcs $@ $(LIB_OBJS)
 
 lib/libsoie.so.$(SOVERSION): $(LIB_OBJS)
-	$(CC) -shared -Wl,-soname,libsoie.so.$(SOVERSION) $(LDFLAGS) \
+	$(CC) $(SOIE_SHARED) $(LDFLAGS) \
 		-o $@ $(LIB_OBJS) $(LIBS)
 
 $(LIB_OBJS): $(HEADERS) $(INTERNAL)
@@ -125,13 +171,12 @@ lib/ua-css.c: lib/ua.css
 
 # Programs that load extensions link the shared library, which the
 # extensions link too; found next door in the tree or once installed.
-RPATH = -Wl,-rpath,'$$ORIGIN/../lib'
 tools/soie-render: tools/soie-render.o lib/libsoie.so.$(SOVERSION)
 	$(CC) $(LDFLAGS) $(RPATH) -o $@ tools/soie-render.o \
 		lib/libsoie.so.$(SOVERSION) $(LIBS)
 
 ext/%.so: ext/%.c lib/libsoie.so.$(SOVERSION) $(HEADERS)
-	$(CC) $(CPPFLAGS) $(CFLAGS) -shared $(LDFLAGS) -o $@ $< \
+	$(CC) $(CPPFLAGS) $(CFLAGS) -shared $(LDFLAGS) $(EXT_RPATH) -o $@ $< \
 		lib/libsoie.so.$(SOVERSION) $(EXT_LIBS)
 
 ext/cookies.so: EXT_LIBS = -lpthread
@@ -176,27 +221,28 @@ ext/script/dom-js.c: ext/script/dom.js $(QJS_OBJS)
 		'	js_free(js, b); JS_FreeValue(js, f);' \
 		'	JS_FreeContext(js); JS_FreeRuntime(rt); free(s);' \
 		'	return 0;' \
-		'}' | $(CC) -isystem $(QJS_INC) -x c - -x none $(QJS_OBJS) \
-		-lm -lpthread $(QJS_ATOMIC) -o ext/script/dom-bc
+		'}' | $(CC) $(QJS_CFLAGS) -x c - -x none $(QJS_OBJS) $(QJS_LIBS) \
+			-lm -lpthread $(QJS_ATOMIC) -o ext/script/dom-bc
 	ASAN_OPTIONS=detect_leaks=0 ./ext/script/dom-bc $< > $@
 	rm -f ext/script/dom-bc
 
-ext/script/script.o: CPPFLAGS += -isystem $(QJS_INC)
-ext/script/script.o: $(wildcard $(QJS_INC)/quickjs.h)
-ext/script/script.o ext/script/dom-js.o: $(HEADERS)
+ext/script/script.o: CPPFLAGS += $(QJS_CFLAGS)
+ext/script/script.o: $(QJS_HEADERS) $(HEADERS)
+ext/script/dom-js.o: $(HEADERS)
 ext/script/script.o ext/script/digest.o: ext/script/digest.h
 # Without QuickJS it would link with the engine missing: refused
-ifneq ($(QJS_OBJS),)
+ifneq ($(QJS_AVAILABLE),)
 ext/script.so: ext/script/script.o ext/script/digest.o ext/script/dom-js.o \
 	$(QJS_OBJS) lib/libsoie.so.$(SOVERSION)
-	$(CC) -shared $(LDFLAGS) -o $@ ext/script/script.o \
+	$(CC) -shared $(LDFLAGS) $(EXT_RPATH) -o $@ ext/script/script.o \
 		ext/script/digest.o ext/script/dom-js.o $(QJS_OBJS) \
+		$(QJS_LIBS) \
 		lib/libsoie.so.$(SOVERSION) \
 		-lm -lpthread $(QJS_ATOMIC)
 else
 ext/script.so:
 	@echo "ext/script.so needs QuickJS: make QUICKJS_SRC=<unpacked" \
-		"quickjs-2026-06-04> or its library in $(QUICKJS)"; false
+		"quickjs-2026-06-04> or QUICKJS=<prefix>"; false
 endif
 
 tests/html5lib: tests/html5lib.o lib/libsoie.a
@@ -212,6 +258,10 @@ tests/unit: tests/unit.o lib/libsoie.a
 ifeq ($(shell pkg-config --exists libbrotlidec && echo y),y)
 BROTLI_LIBS = -lbrotlidec
 BROTLI = -DSOIE_BROTLI
+ifeq ($(shell uname -s),Darwin)
+BROTLI_LIBS = $(shell pkg-config --libs libbrotlidec)
+BROTLI += $(shell pkg-config --cflags libbrotlidec)
+endif
 endif
 SHELL_OBJS = shell/shell.o shell/net.o shell/fetch.o shell/debug.o \
 	shell/settings.o shell/auth.o shell/cache.o
@@ -222,7 +272,7 @@ browser/xsoie: browser/xsoie.o $(FRONT_OBJS) lib/libsoie.so.$(SOVERSION)
 	$(CC) $(LDFLAGS) $(RPATH) -o $@ browser/xsoie.o $(FRONT_OBJS) \
 		lib/libsoie.so.$(SOVERSION) $(LIBS) \
 		$(shell pkg-config --libs $(SHELL_PKGS) $(X_PKGS)) \
-		$(BROTLI_LIBS) -lpthread
+		$(BROTLI_LIBS) $(GETTEXT_LIBS) -lpthread
 
 browser/xsoie.o $(FRONT_OBJS): $(SHELL_HEADERS) browser/front.h $(HEADERS)
 browser/xsoie.o browser/wsoie.o browser/front.o: CPPFLAGS += -Ishell
@@ -240,7 +290,7 @@ browser/wsoie: browser/wsoie.o $(WL_OBJS) $(FRONT_OBJS) \
 	$(CC) $(LDFLAGS) $(RPATH) -o $@ browser/wsoie.o $(WL_OBJS) \
 		$(FRONT_OBJS) lib/libsoie.so.$(SOVERSION) $(LIBS) \
 		$(shell pkg-config --libs $(SHELL_PKGS) $(WL_PKGS)) \
-		$(BROTLI_LIBS) -lpthread
+		$(BROTLI_LIBS) $(GETTEXT_LIBS) -lpthread
 browser/xdg-shell.h: $(WL_PROTO)/stable/xdg-shell/xdg-shell.xml
 	wayland-scanner client-header $< $@
 browser/xdg-shell.c: $(WL_PROTO)/stable/xdg-shell/xdg-shell.xml
@@ -291,15 +341,22 @@ soie-gtk-uninstalled.pc: Makefile
 # the browsers built on it (Toile), and gsoie, a little one to try it.
 GTK_CFLAGS = $(shell pkg-config --cflags gtk+-3.0)
 GTK_LIBS = $(shell pkg-config --libs gtk+-3.0)
+ifeq ($(shell uname -s),Darwin)
+ifeq ($(HARFBUZZ),1)
+# LIBS already links HarfBuzz when the renderer enables it.
+gtk/libsoie-gtk.so.$(SOVERSION): GTK_LIBS := \
+	$(filter-out -lharfbuzz,$(GTK_LIBS))
+endif
+endif
 gtk/libsoie-gtk.so.$(SOVERSION): gtk/soie-view.o $(SHELL_OBJS) \
 	lib/libsoie.so.$(SOVERSION)
-	$(CC) -shared -Wl,-soname,libsoie-gtk.so.$(SOVERSION) $(LDFLAGS) \
+	$(CC) $(GTK_SHARED) $(LDFLAGS) $(GTK_LIB_RPATH) \
 		-o $@ gtk/soie-view.o $(SHELL_OBJS) \
 		lib/libsoie.so.$(SOVERSION) $(LIBS) \
 		$(shell pkg-config --libs $(SHELL_PKGS)) $(BROTLI_LIBS) \
 		$(GTK_LIBS) -lpthread
 gtk/gsoie: gtk/gsoie.o gtk/libsoie-gtk.so.$(SOVERSION)
-	$(CC) $(LDFLAGS) -Wl,-rpath,'$$ORIGIN:$$ORIGIN/../lib' -o $@ \
+	$(CC) $(LDFLAGS) $(GTK_RPATH) -o $@ \
 		gtk/gsoie.o gtk/libsoie-gtk.so.$(SOVERSION) \
 		lib/libsoie.so.$(SOVERSION) $(GTK_LIBS)
 gtk/soie-view.o: $(SHELL_HEADERS) gtk/soie-view.h $(HEADERS)

@@ -42,6 +42,8 @@ and ALSA,
 `script.so` (JavaScript) when quickjs-dev is installed (built with
 -fPIC) or from the QuickJS sources:
 `make QUICKJS_SRC=/path/to/quickjs-2026-06-04`.
+On macOS, pkg-config also detects an installed `quickjs` package;
+otherwise set `QUICKJS` to its installation prefix.
 `make EXTS="ext/cookies.so"` picks them. `make check-js` tests the
 script extension.
 

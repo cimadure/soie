@@ -15,6 +15,11 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 #define _POSIX_C_SOURCE 200809L
+#ifdef __APPLE__
+#define _DARWIN_C_SOURCE
+#include <stdint.h>
+#include <sys/sysctl.h>
+#endif
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -53,14 +58,24 @@ extern const size_t dom_bc_len;
 static size_t memory_limit(void)
 {
 	static size_t limit;
+#ifdef __APPLE__
+	uint64_t ram = 0;
+	size_t len = sizeof(ram);
+#else
 	long pages, size;
 	unsigned long long ram;
+#endif
 
 	if (limit)
 		return limit;
+#ifdef __APPLE__
+	if (sysctlbyname("hw.memsize", &ram, &len, NULL, 0) != 0)
+		ram = 0;
+#else
 	pages = sysconf(_SC_PHYS_PAGES);
 	size = sysconf(_SC_PAGESIZE);
 	ram = pages > 0 && size > 0 ? (unsigned long long)pages * size : 0;
+#endif
 	limit = ram / 4 < MEMORY_MIN ? MEMORY_MIN : ram / 4 > MEMORY_MAX ?
 		MEMORY_MAX : (size_t)(ram / 4);
 	return limit;

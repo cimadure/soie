@@ -19,6 +19,11 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 #define _POSIX_C_SOURCE 200809L
+#ifdef __APPLE__
+#define _DARWIN_C_SOURCE
+#include <stdint.h>
+#include <sys/sysctl.h>
+#endif
 #include <ctype.h>
 #include <pthread.h>
 #include <stdio.h>
@@ -63,9 +68,16 @@ static void entry_free(struct entry *e)
 
 static size_t cache_budget(void)
 {
+#ifdef __APPLE__
+	uint64_t ram = 0;
+	size_t len = sizeof(ram);
+	if (sysctlbyname("hw.memsize", &ram, &len, NULL, 0) != 0)
+		ram = 0;
+#else
 	long pages = sysconf(_SC_PHYS_PAGES), size = sysconf(_SC_PAGESIZE);
 	unsigned long long ram = pages > 0 && size > 0 ?
 		(unsigned long long)pages * (unsigned long long)size : 0;
+#endif
 	size_t b = (size_t)(ram / 64 > (64u << 20) ? 64u << 20 : ram / 64);
 
 	return b < (8u << 20) ? 8u << 20 : b;
